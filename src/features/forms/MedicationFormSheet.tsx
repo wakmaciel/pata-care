@@ -1,7 +1,13 @@
 import { useMemo, useState } from "react";
 import { uid } from "@/lib/utils";
 import { pad, todayISO } from "@/lib/dates";
-import { buildMedicationDoses, isDosePending, MED_FORM_UNITS } from "@/domain/medications";
+import {
+  applySuspension,
+  buildMedicationDoses,
+  isDoseCancelled,
+  isDosePending,
+  MED_FORM_UNITS,
+} from "@/domain/medications";
 import { distinctValues } from "@/domain/care";
 import { useDataStore } from "@/store/data";
 import { useUiStore } from "@/store/ui";
@@ -76,14 +82,16 @@ export function MedicationFormSheet({
     const startDateTime = new Date(start).toISOString();
     let doses;
     if (existing) {
-      // preserva doses já resolvidas (aplicadas ou não aplicadas); recalcula só as pendentes
-      const resolvedOnes = existing.doses.filter((d) => !isDosePending(d));
+      // preserva doses já resolvidas (aplicadas ou não aplicadas); recalcula só as pendentes.
+      // As canceladas por suspensão também são recalculadas — e a suspensão é reaplicada abaixo.
+      const resolvedOnes = existing.doses.filter((d) => !isDosePending(d) && !isDoseCancelled(d));
       if (resolvedOnes.length >= totalDoses) {
         doses = resolvedOnes.slice(0, totalDoses);
       } else {
         const newSchedule = buildMedicationDoses(startDateTime, frequencyHours, totalDoses);
         doses = resolvedOnes.concat(newSchedule.slice(resolvedOnes.length));
       }
+      if (existing.suspendedAt) doses = applySuspension(doses, existing.suspendedAt);
     } else {
       doses = buildMedicationDoses(startDateTime, frequencyHours, totalDoses);
     }

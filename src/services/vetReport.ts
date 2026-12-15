@@ -1,11 +1,13 @@
 /* Relatório para o veterinário — gera HTML imprimível numa nova aba (PDF via impressão). */
-import { calcAge, fmtDate } from "@/lib/dates";
+import { calcAge, fmtDate, fmtDateTime } from "@/lib/dates";
+import { appointmentWhen, isScheduled } from "@/domain/appointments";
 import { petsSorted, recordsFor } from "@/domain/care";
 import { isDoseDone, isDoseMissed } from "@/domain/medications";
 import { vaccineTypeLabel } from "@/domain/vaccines";
 import { useDataStore } from "@/store/data";
 import { toast } from "@/store/ui";
 import type {
+  AppointmentRecord,
   ApplicationRecord,
   ConsultationRecord,
   ExamRecord,
@@ -102,6 +104,11 @@ export function generateVetReport(selection: string) {
   w.document.close();
 }
 
+/** Data de consulta/exame/cirurgia; as que ainda vão acontecer saem marcadas como agendadas. */
+function apptDate(r: AppointmentRecord): string {
+  return isScheduled(r) ? appointmentWhen(r) + " (agendada)" : fmtDate(r.date);
+}
+
 function buildVetReportSection(pet: Pet): string {
   const { records } = useDataStore.getState();
   const vac = recordsFor<VaccineRecord>(records, pet.id, "vaccine");
@@ -157,7 +164,9 @@ function buildVetReportSection(pet: Pet): string {
   const medRows = meds.map((m) => {
     const done = m.doses.filter(isDoseDone).length;
     const missed = m.doses.filter(isDoseMissed).length;
-    const progress = `${done}/${m.doses.length} aplicadas${missed > 0 ? ` · ${missed} não aplicada${missed === 1 ? "" : "s"}` : ""}`;
+    const progress =
+      `${done}/${m.doses.length} aplicadas${missed > 0 ? ` · ${missed} não aplicada${missed === 1 ? "" : "s"}` : ""}` +
+      (m.suspendedAt ? ` · suspenso em ${fmtDateTime(m.suspendedAt)}` : "");
     return [
       escapeHtml(m.name),
       nw(`${m.doseAmount} ${escapeHtml(m.doseUnit || "")} a cada ${m.frequencyHours}h`),
@@ -165,7 +174,7 @@ function buildVetReportSection(pet: Pet): string {
     ];
   });
   const consultRows = consultations.map((r) => [
-    nw(fmtDate(r.date)),
+    nw(apptDate(r)),
     escapeHtml(r.vet || "—") +
       (r.crm
         ? ` <span style="white-space:nowrap;color:#999">(CRMV ${escapeHtml(r.crm)})</span>`
@@ -180,7 +189,7 @@ function buildVetReportSection(pet: Pet): string {
   ]);
   const examRows = exams.map((r) => [
     escapeHtml(r.examType || "Exame"),
-    nw(fmtDate(r.date)),
+    nw(apptDate(r)),
     escapeHtml(r.vet || "—") +
       (r.crm
         ? ` <span style="white-space:nowrap;color:#999">(CRMV ${escapeHtml(r.crm)})</span>`
@@ -193,7 +202,7 @@ function buildVetReportSection(pet: Pet): string {
   ]);
   const surgeryRows = surgeries.map((r) => [
     escapeHtml(r.surgeryType || "Cirurgia"),
-    nw(fmtDate(r.date)),
+    nw(apptDate(r)),
     escapeHtml(r.vet || "—") +
       (r.crm
         ? ` <span style="white-space:nowrap;color:#999">(CRMV ${escapeHtml(r.crm)})</span>`

@@ -2,6 +2,8 @@ import { useMemo, useState } from "react";
 import { uid } from "@/lib/utils";
 import { todayISO } from "@/lib/dates";
 import { distinctValues } from "@/domain/care";
+import { appointmentCountdown, isScheduled } from "@/domain/appointments";
+import { ScheduledHint } from "@/features/forms/ScheduledHint";
 import { useDataStore } from "@/store/data";
 import { useUiStore } from "@/store/ui";
 import { Button } from "@/components/ui/Button";
@@ -23,6 +25,7 @@ export function ConsultationFormSheet({
   const { closeSheet, toast, confirm } = useUiStore();
 
   const [date, setDate] = useState(existing?.date ?? todayISO());
+  const [time, setTime] = useState(existing?.time ?? "");
   const [vet, setVet] = useState(existing?.vet ?? "");
   const [crm, setCrm] = useState(existing?.crm ?? "");
   const [reason, setReason] = useState(existing?.reason ?? "");
@@ -30,6 +33,8 @@ export function ConsultationFormSheet({
   const [hasReturn, setHasReturn] = useState(!!existing?.nextDate);
   const [returnDate, setReturnDate] = useState(existing?.nextDate ?? "");
   const [attachments, setAttachments] = useState<Attachment[]>(existing?.attachments ?? []);
+
+  const scheduled = isScheduled({ date, time });
 
   const vetSuggestions = useMemo(() => distinctValues(records, "consultation", "vet"), [records]);
   const crmSuggestions = useMemo(() => distinctValues(records, "consultation", "crm"), [records]);
@@ -43,7 +48,7 @@ export function ConsultationFormSheet({
       toast("Informe o veterinário(a)/Dr(a).");
       return;
     }
-    if (hasReturn && !returnDate) {
+    if (!scheduled && hasReturn && !returnDate) {
       toast("Informe a data de retorno ou desative a opção");
       return;
     }
@@ -55,17 +60,25 @@ export function ConsultationFormSheet({
         createdAt: Date.now(),
       }),
       date,
+      time: time || undefined,
       vet: vet.trim(),
       crm: crm.trim(),
       reason: reason.trim(),
       notes: notes.trim(),
-      hasReturn,
-      nextDate: hasReturn ? returnDate : null,
+      // retorno só faz sentido depois que a consulta acontece
+      hasReturn: !scheduled && hasReturn,
+      nextDate: !scheduled && hasReturn ? returnDate : null,
       attachments,
     };
     await putRecord(rec);
     closeSheet();
-    toast(isEdit ? "Consulta atualizada!" : "Consulta registrada!");
+    toast(
+      scheduled
+        ? "Consulta agendada — " + appointmentCountdown(date).toLowerCase() + "!"
+        : isEdit
+          ? "Consulta atualizada!"
+          : "Consulta registrada!"
+    );
   };
 
   const onDelete = async () => {
@@ -85,9 +98,15 @@ export function ConsultationFormSheet({
   return (
     <div>
       <SheetHeader title={isEdit ? "Editar consulta" : "Nova consulta"} />
-      <Field label="Data da consulta">
-        <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-      </Field>
+      <FieldRow>
+        <Field label="Data da consulta">
+          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+        </Field>
+        <Field label="Horário (opcional)" className="max-w-[130px]">
+          <input type="time" value={time} onChange={(e) => setTime(e.target.value)} />
+        </Field>
+      </FieldRow>
+      {scheduled && <ScheduledHint date={date} />}
       <FieldRow>
         <Field label="Veterinário(a)/Dr(a).">
           <input
@@ -138,13 +157,15 @@ export function ConsultationFormSheet({
       <Field label="Receitas e anexos (imagem ou PDF)">
         <AttachmentsField value={attachments} onChange={setAttachments} addLabel="Anexar receita" />
       </Field>
-      <SwitchRow
-        label="Agendar retorno?"
-        sub="Habilite para definir uma data de retorno"
-        checked={hasReturn}
-        onChange={setHasReturn}
-      />
-      {hasReturn && (
+      {!scheduled && (
+        <SwitchRow
+          label="Agendar retorno?"
+          sub="Habilite para definir uma data de retorno"
+          checked={hasReturn}
+          onChange={setHasReturn}
+        />
+      )}
+      {!scheduled && hasReturn && (
         <Field label="Data de retorno">
           <input type="date" value={returnDate} onChange={(e) => setReturnDate(e.target.value)} />
         </Field>

@@ -2,6 +2,8 @@ import { useMemo, useState } from "react";
 import { uid } from "@/lib/utils";
 import { todayISO } from "@/lib/dates";
 import { distinctValues } from "@/domain/care";
+import { appointmentCountdown, isScheduled } from "@/domain/appointments";
+import { ScheduledHint } from "@/features/forms/ScheduledHint";
 import { useDataStore } from "@/store/data";
 import { useUiStore } from "@/store/ui";
 import { Button } from "@/components/ui/Button";
@@ -33,6 +35,8 @@ export function ExamFormSheet({ petId, existing }: { petId: string; existing: Ex
 
   const [examType, setExamType] = useState(existing?.examType ?? "");
   const [date, setDate] = useState(existing?.date ?? todayISO());
+  const [time, setTime] = useState(existing?.time ?? "");
+  const scheduled = isScheduled({ date, time });
   const [vet, setVet] = useState(existing?.vet ?? "");
   const [crm, setCrm] = useState(existing?.crm ?? "");
   const [notes, setNotes] = useState(existing?.notes ?? "");
@@ -58,6 +62,7 @@ export function ExamFormSheet({ petId, existing }: { petId: string; existing: Ex
       ...(existing ?? { id: uid(), petId, category: "exam" as const, createdAt: Date.now() }),
       examType: examType.trim(),
       date,
+      time: time || undefined,
       vet: vet.trim(),
       crm: crm.trim(),
       notes: notes.trim(),
@@ -65,7 +70,13 @@ export function ExamFormSheet({ petId, existing }: { petId: string; existing: Ex
     };
     await putRecord(rec);
     closeSheet();
-    toast(isEdit ? "Exame atualizado!" : "Exame registrado!");
+    toast(
+      scheduled
+        ? "Exame agendado — " + appointmentCountdown(date).toLowerCase() + "!"
+        : isEdit
+          ? "Exame atualizado!"
+          : "Exame registrado!"
+    );
   };
 
   const onDelete = async () => {
@@ -100,9 +111,15 @@ export function ExamFormSheet({ petId, existing }: { petId: string; existing: Ex
           ))}
         </datalist>
       </Field>
-      <Field label="Data do exame">
-        <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-      </Field>
+      <FieldRow>
+        <Field label="Data do exame">
+          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+        </Field>
+        <Field label="Horário (opcional)" className="max-w-[130px]">
+          <input type="time" value={time} onChange={(e) => setTime(e.target.value)} />
+        </Field>
+      </FieldRow>
+      {scheduled && <ScheduledHint date={date} />}
       <FieldRow>
         <Field label="Veterinário(a)/Clínica (opcional)">
           <input

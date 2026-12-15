@@ -10,8 +10,10 @@ import { notificationPermission, showSystemNotification } from "@/services/notif
 import {
   driveConnect,
   driveDisconnect,
+  driveBackupNow,
+  driveDaysSinceBackup,
+  driveNeedsReconnect,
   driveRestoreFlow,
-  driveUploadBackup,
   getDriveLastBackup,
   isDriveConfigured,
   isDriveConnected,
@@ -185,6 +187,9 @@ export function SettingsView() {
   const driveLastText = driveLast
     ? `Último backup: ${new Date(driveLast).toLocaleString("pt-BR")}`
     : "Ainda sem backup enviado";
+  const driveDays = driveDaysSinceBackup();
+  const driveStale = driveConnected && (driveNeedsReconnect() || driveDays === null || driveDays >= 2);
+  const [driveBusy, setDriveBusy] = useState(false);
 
   const profSub = tutor
     ? [tutor.city, tutor.email, tutor.phone].filter(Boolean).join(" · ") ||
@@ -395,11 +400,25 @@ export function SettingsView() {
               Conecte sua conta Google para o PataCare proteger seus dados no Drive automaticamente
               ao abrir o app e depois de cada alteração.
             </p>
-            {driveConnected && (
-              <p style={{ fontSize: 13, color: "var(--mint)", marginBottom: 12 }}>
-                ✓ Conectado — {driveLastText}
-              </p>
-            )}
+            {driveConnected &&
+              (driveStale ? (
+                <p
+                  style={{
+                    fontSize: 13,
+                    color: "var(--peach)",
+                    fontWeight: 700,
+                    marginBottom: 12,
+                    lineHeight: 1.45,
+                  }}
+                >
+                  ⚠ {driveLastText}. A sessão do Google expira e o envio automático para — toque em
+                  "Fazer backup agora" para renovar.
+                </p>
+              ) : (
+                <p style={{ fontSize: 13, color: "var(--mint)", marginBottom: 12 }}>
+                  ✓ Conectado — {driveLastText}
+                </p>
+              ))}
             <Button
               block
               style={{ marginBottom: 10 }}
@@ -420,20 +439,18 @@ export function SettingsView() {
             {driveConnected && (
               <>
                 <Button
-                  variant="secondary"
+                  variant={driveStale ? "primary" : "secondary"}
                   block
                   style={{ marginBottom: 10 }}
+                  disabled={driveBusy}
                   onClick={async () => {
-                    try {
-                      await driveUploadBackup(false);
-                      toast("Backup enviado ao Google Drive!");
-                    } catch {
-                      toast("Não foi possível enviar o backup");
-                    }
+                    setDriveBusy(true);
+                    await driveBackupNow();
+                    setDriveBusy(false);
                     refresh();
                   }}
                 >
-                  Fazer backup agora
+                  {driveBusy ? "Enviando backup…" : "Fazer backup agora"}
                 </Button>
                 <Button variant="secondary" block onClick={driveRestoreFlow}>
                   Restaurar do Google Drive

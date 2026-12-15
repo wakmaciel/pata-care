@@ -12,6 +12,7 @@
    Exige o app instalado na Tela de Início: em aba do Safari o iOS não expõe
    PushManager. */
 import { careRecordsFor } from "@/domain/care";
+import { upcomingAppointments } from "@/domain/appointments";
 import { isDosePending } from "@/domain/medications";
 import { addDaysISO, parseISODate, todayISO } from "@/lib/dates";
 import { getDoseAlertSettings } from "@/services/calendar";
@@ -112,10 +113,35 @@ function careWakeups(now: number): number[] {
   return wakeups;
 }
 
+/**
+ * Consulta, exame e cirurgia agendados: avisa às 9h da véspera e, no dia, 2h
+ * antes do horário marcado (ou às 9h, quando não há horário). O texto é montado
+ * pelo service worker, que procura o agendamento de hoje ou de amanhã.
+ */
+function appointmentWakeups(): number[] {
+  const { pets, records } = useDataStore.getState();
+  const out: number[] = [];
+  upcomingAppointments(records, pets).forEach(({ rec }) => {
+    const eve = parseISODate(addDaysISO(rec.date, -1));
+    eve.setHours(CARE_HOUR, 0, 0, 0);
+    out.push(eve.getTime());
+    const day = parseISODate(rec.date);
+    if (rec.time) {
+      const [h, m] = rec.time.split(":").map(Number);
+      day.setHours(h || 0, m || 0, 0, 0);
+      out.push(day.getTime() - 2 * 3600000);
+    } else {
+      day.setHours(CARE_HOUR, 0, 0, 0);
+      out.push(day.getTime());
+    }
+  });
+  return out;
+}
+
 /** Todos os instantes em que o aparelho deve ser acordado, já sem repetições. */
 export function buildPushSchedule(): number[] {
   const now = Date.now();
-  const all = [...doseWakeups(), ...careWakeups(now)]
+  const all = [...doseWakeups(), ...appointmentWakeups(), ...careWakeups(now)]
     .filter((ts) => Number.isFinite(ts) && ts > now)
     .sort((a, b) => a - b);
   return all.filter((ts, i) => i === 0 || ts !== all[i - 1]).slice(0, MAX_SCHEDULE);

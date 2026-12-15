@@ -23,12 +23,29 @@ function MedicationCard({ med, pet }: { med: MedicationRecord; pet: Pet }) {
   const total = med.doses.length;
   const next = med.doses.find(isDosePending);
   const unit = med.doseUnit || MED_FORM_UNITS[med.form] || "dose(s)";
-  const pct = Math.round((doneCount / total) * 100);
+  const pct = total ? Math.round((doneCount / total) * 100) : 0;
   const startD = new Date(med.startDateTime);
   const openIt = () => openSheet(<MedicationChecklistSheet medId={med.id} pet={pet} />);
 
+  const suspendLine = med.suspendedAt ? (
+    <div className="sub" style={{ color: "var(--text-faint)", fontWeight: 700 }}>
+      {new Date(med.suspendedAt).getTime() > Date.now() ? "Será suspenso" : "Suspenso"} em{" "}
+      {fmtDateTime(med.suspendedAt)}
+      {med.suspendReason ? " · " + med.suspendReason : ""}
+    </div>
+  ) : null;
+
   let next2: React.ReactNode;
-  if (next) {
+  if (!next && med.suspendedAt) {
+    next2 = (
+      <>
+        <hr className="record-divider" />
+        <div className="record-next" style={{ color: "var(--text-faint)" }}>
+          <Icon name="close" /> Tratamento suspenso
+        </div>
+      </>
+    );
+  } else if (next) {
     const expired = isPendingExpired(next, med.frequencyHours);
     const overdue = new Date(next.scheduledAt) < new Date();
     const color = expired ? "var(--red)" : overdue ? "var(--peach)" : "var(--pink-strong)";
@@ -75,6 +92,7 @@ function MedicationCard({ med, pet }: { med: MedicationRecord; pet: Pet }) {
           {missedCount > 0 && ` · ${missedCount} não aplicada${missedCount === 1 ? "" : "s"}`}
         </div>
         {med.notes && <div className="sub">{med.notes}</div>}
+        {suspendLine}
         {next2}
       </div>
       <button className="record-menu-btn" aria-label="Abrir" onClick={openIt}>
@@ -107,7 +125,8 @@ export function MedicationTab({ pet }: { pet: Pet }) {
   }
 
   const active = meds.filter((m) => m.doses.some(isDosePending));
-  const done = meds.filter((m) => !m.doses.some(isDosePending));
+  const suspended = meds.filter((m) => !m.doses.some(isDosePending) && m.suspendedAt);
+  const done = meds.filter((m) => !m.doses.some(isDosePending) && !m.suspendedAt);
 
   return (
     <>
@@ -115,6 +134,14 @@ export function MedicationTab({ pet }: { pet: Pet }) {
         <>
           <SectionTitle>Em andamento</SectionTitle>
           {active.map((m) => (
+            <MedicationCard key={m.id} med={m} pet={pet} />
+          ))}
+        </>
+      )}
+      {suspended.length > 0 && (
+        <>
+          <SectionTitle>Suspensos</SectionTitle>
+          {suspended.map((m) => (
             <MedicationCard key={m.id} med={m} pet={pet} />
           ))}
         </>

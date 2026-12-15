@@ -2,6 +2,8 @@ import { useMemo, useState } from "react";
 import { uid, normalizeText } from "@/lib/utils";
 import { todayISO } from "@/lib/dates";
 import { distinctValues } from "@/domain/care";
+import { appointmentCountdown, isScheduled } from "@/domain/appointments";
+import { ScheduledHint } from "@/features/forms/ScheduledHint";
 import { useDataStore } from "@/store/data";
 import { useUiStore } from "@/store/ui";
 import { Button } from "@/components/ui/Button";
@@ -36,6 +38,7 @@ export function SurgeryFormSheet({ pet, existing }: { pet: Pet; existing: Surger
 
   const [surgeryType, setSurgeryType] = useState(existing?.surgeryType ?? "");
   const [date, setDate] = useState(existing?.date ?? todayISO());
+  const [time, setTime] = useState(existing?.time ?? "");
   const [vet, setVet] = useState(existing?.vet ?? "");
   const [crm, setCrm] = useState(existing?.crm ?? "");
   const [notes, setNotes] = useState(existing?.notes ?? "");
@@ -43,6 +46,8 @@ export function SurgeryFormSheet({ pet, existing }: { pet: Pet; existing: Surger
   const [markNeutered, setMarkNeutered] = useState(
     petAlreadyNeutered || (existing ? !!existing.markedNeutered : false)
   );
+
+  const scheduled = isScheduled({ date, time });
 
   const surgerySuggestions = useMemo(
     () => [
@@ -74,18 +79,26 @@ export function SurgeryFormSheet({ pet, existing }: { pet: Pet; existing: Surger
       }),
       surgeryType: surgeryType.trim(),
       date,
+      time: time || undefined,
       vet: vet.trim(),
       crm: crm.trim(),
       notes: notes.trim(),
-      markedNeutered: markNeutered,
+      // cirurgia ainda não realizada não muda o cadastro do pet
+      markedNeutered: !scheduled && markNeutered,
       attachments,
     };
     await putRecord(rec);
-    if (markNeutered && !pet.neutered) {
+    if (!scheduled && markNeutered && !pet.neutered) {
       await putPet({ ...pet, neutered: true });
     }
     closeSheet();
-    toast(isEdit ? "Cirurgia atualizada!" : "Cirurgia registrada!");
+    toast(
+      scheduled
+        ? "Cirurgia agendada — " + appointmentCountdown(date).toLowerCase() + "!"
+        : isEdit
+          ? "Cirurgia atualizada!"
+          : "Cirurgia registrada!"
+    );
   };
 
   const onDelete = async () => {
@@ -124,9 +137,15 @@ export function SurgeryFormSheet({ pet, existing }: { pet: Pet; existing: Surger
           ))}
         </datalist>
       </Field>
-      <Field label="Data da cirurgia">
-        <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-      </Field>
+      <FieldRow>
+        <Field label="Data da cirurgia">
+          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+        </Field>
+        <Field label="Horário (opcional)" className="max-w-[130px]">
+          <input type="time" value={time} onChange={(e) => setTime(e.target.value)} />
+        </Field>
+      </FieldRow>
+      {scheduled && <ScheduledHint date={date} />}
       <FieldRow>
         <Field label="Veterinário(a)/Clínica (opcional)">
           <input
@@ -178,12 +197,14 @@ export function SurgeryFormSheet({ pet, existing }: { pet: Pet; existing: Surger
         sub={
           petAlreadyNeutered
             ? "Este pet já está marcado como castrado(a)"
-            : "Atualiza o cadastro do pet automaticamente"
+            : scheduled
+              ? "Disponível depois da cirurgia — edite o registro após a data"
+              : "Atualiza o cadastro do pet automaticamente"
         }
-        checked={markNeutered}
+        checked={!scheduled && markNeutered}
         onChange={setMarkNeutered}
-        disabled={petAlreadyNeutered}
-        dim={petAlreadyNeutered}
+        disabled={petAlreadyNeutered || scheduled}
+        dim={petAlreadyNeutered || scheduled}
       />
       <Button block onClick={onSave}>
         <Icon name="check" /> Salvar

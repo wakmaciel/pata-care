@@ -1,5 +1,6 @@
 import { dueStatus, fmtDate, MONTHS_ABBR, pad, parseISODate } from "@/lib/dates";
 import { recordDisplayTitle, type CategoryConfig } from "@/domain/categories";
+import { appointmentCountdown, isAppointment, isScheduled } from "@/domain/appointments";
 import { useUiStore } from "@/store/ui";
 import { Icon } from "@/components/ui/Icon";
 import { AttachStrip } from "@/components/ui/AttachmentsField";
@@ -38,8 +39,51 @@ export function RecordCard({
   const photo = "photo" in rec ? rec.photo : null;
   const attachments = "attachments" in rec ? rec.attachments : undefined;
 
+  const scheduled = isAppointment(rec) && isScheduled(rec);
+  const time = isAppointment(rec) ? rec.time : undefined;
+
   let next: React.ReactNode = null;
-  if (nextDate && isLatest) {
+  if (scheduled) {
+    next = (
+      <>
+        <hr className="record-divider" />
+        <div
+          className="record-next"
+          style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}
+        >
+          <span
+            style={{
+              color: "var(--pink-strong)",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 5,
+            }}
+          >
+            <Icon name="clock" /> Agendada · {appointmentCountdown(date)}
+          </span>
+          <button
+            className="btn btn-sm btn-secondary"
+            style={{ padding: "5px 8px", fontSize: 14, flexShrink: 0 }}
+            aria-label="Agendar no calendário"
+            onClick={(e) => {
+              e.stopPropagation();
+              openSheet(
+                <CalendarSheet
+                  petName={pet.name}
+                  title={title}
+                  dateISO={date}
+                  time={time}
+                  notes={rec.notes || ""}
+                />
+              );
+            }}
+          >
+            📅
+          </button>
+        </div>
+      </>
+    );
+  } else if (nextDate && isLatest) {
     const color =
       st.status === "overdue"
         ? "var(--red)"
@@ -103,6 +147,7 @@ export function RecordCard({
         </h4>
         <div className="sub" onClick={onEdit} style={{ cursor: "pointer" }}>
           {fmtDate(date)}
+          {time ? " às " + time : ""}
           {badge ? " · " + badge : ""}
         </div>
         {rec.notes && <div className="sub">{rec.notes}</div>}

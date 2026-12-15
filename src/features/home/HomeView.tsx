@@ -9,6 +9,12 @@ import { useTutorStore } from "@/store/tutor";
 import { useUiStore } from "@/store/ui";
 import { navigate } from "@/router";
 import { Icon } from "@/components/ui/Icon";
+import {
+  driveBackupNow,
+  driveDaysSinceBackup,
+  isDriveConfigured,
+  isDriveConnected,
+} from "@/services/drive";
 import { PetFormSheet } from "@/features/forms/PetFormSheet";
 import { PetAvatar, breedLabel, sexLabel } from "@/features/pets/PetAvatar";
 import type { MedicationRecord, Pet } from "@/types";
@@ -191,6 +197,37 @@ function DailyTip() {
   );
 }
 
+/** Aparece quando o backup no Drive está parado há 2+ dias: o envio automático
+    depende de uma sessão do Google que expira, então pedimos um toque. */
+function DriveBackupBanner() {
+  const [busy, setBusy] = useState(false);
+  const [, setTick] = useState(0);
+  if (!isDriveConfigured() || !isDriveConnected()) return null;
+  const days = driveDaysSinceBackup();
+  if (days !== null && days < 2) return null;
+  return (
+    <div className="scheduled-hint is-warn" style={{ alignItems: "center", marginTop: 4 }}>
+      <Icon name="backup" />
+      <span style={{ flex: 1 }}>
+        {days === null ? "Nenhum backup no Google Drive ainda." : `Último backup há ${days} dias.`}
+      </span>
+      <button
+        className="btn btn-sm btn-primary"
+        style={{ flexShrink: 0 }}
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          await driveBackupNow();
+          setBusy(false);
+          setTick((t) => t + 1);
+        }}
+      >
+        {busy ? "Enviando…" : "Fazer backup"}
+      </button>
+    </div>
+  );
+}
+
 export function HomeView() {
   const { pets } = useDataStore();
   const tutor = useTutorStore((s) => s.tutor);
@@ -251,6 +288,7 @@ export function HomeView() {
         </div>
       </div>
 
+      {sorted.length > 0 && <DriveBackupBanner />}
       {sorted.length > 0 && <WeekSummary />}
       <DailyTip />
     </motion.div>

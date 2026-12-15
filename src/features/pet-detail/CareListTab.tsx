@@ -8,6 +8,7 @@ import {
 } from "@/domain/vaccines";
 import { latestRecordIdsForCategory, recordsFor } from "@/domain/care";
 import { categoryConfig } from "@/domain/categories";
+import { isAppointment, isScheduled } from "@/domain/appointments";
 import { useDataStore } from "@/store/data";
 import { useUiStore } from "@/store/ui";
 import { Button } from "@/components/ui/Button";
@@ -241,7 +242,7 @@ export function CareListTab({ pet, category }: { pet: Pet; category: CareCategor
       ) : (
         (() => {
           const latestIds = latestRecordIdsForCategory(records, pet.id, category);
-          return list.map((rec) => (
+          const card = (rec: (typeof list)[number]) => (
             <RecordCard
               key={rec.id}
               rec={rec}
@@ -250,7 +251,21 @@ export function CareListTab({ pet, category }: { pet: Pet; category: CareCategor
               isLatest={latestIds.has(rec.id)}
               onEdit={() => openForm(rec)}
             />
-          ));
+          );
+          // consultas/cirurgias futuras ficam num bloco próprio, da mais próxima à mais distante
+          const upcoming = list
+            .filter((r) => isAppointment(r) && isScheduled(r))
+            .reverse();
+          if (upcoming.length === 0) return list.map(card);
+          const past = list.filter((r) => !upcoming.includes(r));
+          return (
+            <>
+              <SectionTitle>Agendadas</SectionTitle>
+              {upcoming.map(card)}
+              {past.length > 0 && <SectionTitle>Histórico</SectionTitle>}
+              {past.map(card)}
+            </>
+          );
         })()
       )}
     </>

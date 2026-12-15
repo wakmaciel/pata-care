@@ -4,7 +4,11 @@ import App from "@/App";
 import { setDbChangeListener } from "@/db";
 import { useDataStore } from "@/store/data";
 import { initTheme } from "@/store/theme";
-import { scheduleDriveBackupAfterChange, driveAutoBackupOnOpen } from "@/services/drive";
+import {
+  scheduleDriveBackupAfterChange,
+  driveAutoBackupOnOpen,
+  warmUpDrive,
+} from "@/services/drive";
 import { schedulePushSync, syncPushSchedule } from "@/services/push";
 import { registerServiceWorker } from "@/pwa";
 import "@/index.css";
@@ -44,6 +48,7 @@ useDataStore
   .reload()
   .then(() => {
     registerServiceWorker();
+    warmUpDrive();
     driveAutoBackupOnOpen();
     // Reafirma a agenda a cada abertura: cobre doses marcadas em outro aparelho
     // e inscrições que o iOS renovou por conta própria.

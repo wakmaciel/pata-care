@@ -95,6 +95,8 @@ export interface ExamRecord extends BaseRecord {
   vet: string;
   crm: string;
   attachments: Attachment[];
+  /** horário "HH:MM" — opcional; com data futura o exame vira agendamento */
+  time?: string;
 }
 
 export interface SurgeryRecord extends BaseRecord {
@@ -105,6 +107,8 @@ export interface SurgeryRecord extends BaseRecord {
   crm: string;
   markedNeutered: boolean;
   attachments: Attachment[];
+  /** horário "HH:MM" — opcional; com data futura a cirurgia vira agendamento */
+  time?: string;
 }
 
 export interface ConsultationRecord extends BaseRecord {
@@ -117,9 +121,15 @@ export interface ConsultationRecord extends BaseRecord {
   nextDate: string | null;
   /** receitas/atestados — opcional: consultas da v1 foram salvas sem o campo */
   attachments?: Attachment[];
+  /** horário "HH:MM" — opcional; com data futura a consulta vira agendamento */
+  time?: string;
 }
 
-export type DoseStatus = "pending" | "done" | "missed";
+/** Consultas, exames e cirurgias: com data futura, são agendamentos. */
+export type AppointmentRecord = ConsultationRecord | SurgeryRecord | ExamRecord;
+
+/** "cancelled": dose que deixou de existir porque o medicamento foi suspenso. */
+export type DoseStatus = "pending" | "done" | "missed" | "cancelled";
 
 export interface Dose {
   scheduledAt: string;
@@ -142,6 +152,9 @@ export interface MedicationRecord extends BaseRecord {
   durationDays: number | null;
   totalDoses: number;
   doses: Dose[];
+  /** ISO do momento a partir do qual o tratamento foi interrompido (pode ser futuro). */
+  suspendedAt?: string | null;
+  suspendReason?: string;
 }
 
 export type AnyRecord =

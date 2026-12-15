@@ -722,6 +722,32 @@ html[data-theme="dark"] {
     align-items: center;
     gap: 5px;
   }
+  /* Aviso em linha: agendamento nos formulários, suspensão, backup parado */
+  .scheduled-hint {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--text);
+    background: var(--pink-soft, var(--surface-2));
+    border-radius: var(--radius-sm);
+    padding: 10px 12px;
+    margin-bottom: 14px;
+  }
+  .scheduled-hint svg {
+    width: 17px;
+    height: 17px;
+    flex-shrink: 0;
+    margin-top: 1px;
+    stroke: var(--pink-strong);
+  }
+  .scheduled-hint.is-warn {
+    background: var(--peach-soft);
+  }
+  .scheduled-hint.is-warn svg {
+    stroke: var(--peach);
+  }
   .record-thumb {
     width: 44px;
     height: 44px;

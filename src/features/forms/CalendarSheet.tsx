@@ -12,11 +12,14 @@ export function CalendarSheet({
   title,
   dateISO,
   notes,
+  time,
 }: {
   petName: string;
   title: string;
   dateISO: string;
   notes: string;
+  /** "HH:MM" opcional — consultas e cirurgias agendadas */
+  time?: string;
 }) {
   const { closeSheet } = useUiStore();
   const [alertMinutes, setAlertMinutes] = useState(1440);
@@ -31,6 +34,7 @@ export function CalendarSheet({
         </div>
         <div style={{ fontSize: 13, color: "var(--text-muted)", marginTop: 4 }}>
           📆 {fmtDate(dateISO)}
+          {time ? " às " + time : ""}
         </div>
       </div>
       <div
@@ -70,7 +74,7 @@ export function CalendarSheet({
         <Button
           block
           onClick={() => {
-            agendarNoCalendario(petName, title, dateISO, notes, alertMinutes);
+            agendarNoCalendario(petName, title, dateISO, notes, alertMinutes, time);
             closeSheet();
           }}
         >

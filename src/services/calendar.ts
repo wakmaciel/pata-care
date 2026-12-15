@@ -21,10 +21,16 @@ export function agendarNoCalendario(
   title: string,
   dateISO: string,
   notes: string,
-  alertMinutes = 1440
+  alertMinutes = 1440,
+  /** "HH:MM" — sem horário, o evento fica às 9h como antes */
+  time?: string
 ) {
-  const startStr = dateISO.replace(/-/g, "") + "T090000";
-  const endStr = dateISO.replace(/-/g, "") + "T093000";
+  const [h, m] = (time || "09:00").split(":").map(Number);
+  const startMin = (h || 0) * 60 + (m || 0);
+  const endMin = Math.min(startMin + 30, 23 * 60 + 59);
+  const hhmm = (min: number) => pad(Math.floor(min / 60)) + ":" + pad(min % 60);
+  const startStr = dateISO.replace(/-/g, "") + "T" + hhmm(startMin).replace(":", "") + "00";
+  const endStr = dateISO.replace(/-/g, "") + "T" + hhmm(endMin).replace(":", "") + "00";
 
   // Tenta via postMessage para o Claude (quando rodando dentro do Claude.ai)
   if (window.parent && window.parent !== window) {
@@ -34,8 +40,8 @@ export function agendarNoCalendario(
         payload: {
           calendarName: PETS_CALENDAR_NAME,
           title: title + " — " + petName,
-          startTime: dateISO + "T09:00:00",
-          endTime: dateISO + "T09:30:00",
+          startTime: dateISO + "T" + hhmm(startMin) + ":00",
+          endTime: dateISO + "T" + hhmm(endMin) + ":00",
           eventDescription: notes || title + " para " + petName,
           nudges: alertMinutes > 0 ? [{ minutesBefore: alertMinutes }] : [],
         },

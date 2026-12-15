@@ -3,9 +3,12 @@ import {
   doseStatus,
   isDoseDone,
   isDoseMissed,
+  isDosePending,
   isPendingExpired,
+  resumeMedication,
   withDoseStatus,
 } from "@/domain/medications";
+import { SuspendMedicationSheet } from "@/features/forms/SuspendMedicationSheet";
 import { useDataStore } from "@/store/data";
 import { useUiStore } from "@/store/ui";
 import { Button } from "@/components/ui/Button";
@@ -16,7 +19,7 @@ import type { DoseStatus, MedicationRecord, Pet } from "@/types";
 
 export function MedicationChecklistSheet({ medId, pet }: { medId: string; pet: Pet }) {
   const { records, putRecord } = useDataStore();
-  const { toast, openSheet } = useUiStore();
+  const { toast, openSheet, confirm } = useUiStore();
   const med = records.find(
     (r): r is MedicationRecord => r.id === medId && r.category === "medication"
   );
@@ -40,6 +43,17 @@ export function MedicationChecklistSheet({ medId, pet }: { medId: string; pet: P
     );
   };
 
+  const onResume = async () => {
+    const ok = await confirm({
+      title: "Retomar tratamento?",
+      message: "As doses suspensas que ainda estão por vir voltam a valer, com avisos.",
+      confirmLabel: "Retomar",
+    });
+    if (!ok) return;
+    await putRecord(resumeMedication(med));
+    toast("Tratamento retomado");
+  };
+
   return (
     <div>
       <div className="sheet-header">
@@ -57,6 +71,18 @@ export function MedicationChecklistSheet({ medId, pet }: { medId: string; pet: P
         {med.doses.length} aplicadas
         {missedCount > 0 && ` · ${missedCount} não aplicada${missedCount === 1 ? "" : "s"}`}
       </p>
+      {med.suspendedAt && (
+        <div className="scheduled-hint is-warn">
+          <Icon name="info" />
+          <span>
+            <b>
+              {new Date(med.suspendedAt).getTime() > Date.now() ? "Será suspenso" : "Suspenso"}
+            </b>{" "}
+            em {fmtDateTime(med.suspendedAt)}
+            {med.suspendReason ? " · " + med.suspendReason : ""}
+          </span>
+        </div>
+      )}
       <div className="card" style={{ padding: "6px 12px", marginBottom: 16 }}>
         {med.doses.map((d, i) => {
           const status = doseStatus(d);
@@ -67,7 +93,13 @@ export function MedicationChecklistSheet({ medId, pet }: { medId: string; pet: P
           let iconName: "check" | "close" | "clock";
           let subText: string;
           let subStyle: React.CSSProperties = {};
-          if (status === "done") {
+          if (status === "cancelled") {
+            iconBg = "var(--surface-2)";
+            iconColor = "var(--text-faint)";
+            iconName = "close";
+            subText = "Suspensa — prevista " + fmtDateTime(d.scheduledAt);
+            subStyle = { color: "var(--text-faint)" };
+          } else if (status === "done") {
             iconBg = "var(--mint-soft)";
             iconColor = "var(--mint)";
             iconName = "check";
@@ -128,7 +160,7 @@ export function MedicationChecklistSheet({ medId, pet }: { medId: string; pet: P
                       <Icon name="close" />
                     </button>
                   </>
-                ) : (
+                ) : status === "cancelled" ? null : (
                   <button className="dose-undo-btn" onClick={() => setStatus(i, "pending")}>
                     Desfazer
                   </button>
@@ -153,6 +185,22 @@ export function MedicationChecklistSheet({ medId, pet }: { medId: string; pet: P
       >
         <Icon name="edit" /> Editar medicamento
       </Button>
+      {med.suspendedAt ? (
+        <Button variant="secondary" block style={{ marginTop: 10 }} onClick={onResume}>
+          <Icon name="check" /> Retomar tratamento
+        </Button>
+      ) : (
+        med.doses.some(isDosePending) && (
+          <Button
+            variant="danger"
+            block
+            style={{ marginTop: 10 }}
+            onClick={() => openSheet(<SuspendMedicationSheet med={med} pet={pet} />)}
+          >
+            <Icon name="close" /> Suspender medicamento
+          </Button>
+        )
+      )}
     </div>
   );
 }

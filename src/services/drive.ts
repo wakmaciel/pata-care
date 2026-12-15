@@ -19,6 +19,8 @@ const DRIVE_FILE_PREFIX = "patacare-backup-";
 const DRIVE_MAX_BACKUPS = 10;
 const DRIVE_CONNECTED_KEY = "patacare-drive-connected";
 const DRIVE_LAST_BACKUP_KEY = "patacare-drive-last-backup";
+/** Marcado quando um envio automático falha por autorização expirada. */
+const DRIVE_NEEDS_AUTH_KEY = "patacare-drive-needs-auth";
 
 /* Tipagem mínima do Google Identity Services carregado via <script>. */
 interface GisTokenResponse {
@@ -37,6 +39,7 @@ interface GoogleGlobal {
         client_id: string;
         scope: string;
         callback: (resp: GisTokenResponse) => void;
+        error_callback?: (err: { type?: string; message?: string }) => void;
       }) => GisTokenClient;
       revoke: (token: string, cb: () => void) => void;
     };
@@ -88,7 +91,7 @@ export function scheduleDriveBackupAfterChange() {
   if (driveBackupTimer) clearTimeout(driveBackupTimer);
   driveBackupTimer = setTimeout(() => {
     if (!isDriveConnected()) return;
-    driveUploadBackup(true).catch(() => {});
+    driveUploadBackup(true).catch(noteAutoBackupFailure);
   }, 30000);
 }
 
@@ -100,47 +103,100 @@ async function waitForGoogleIdentity(): Promise<boolean> {
   return !!window.google?.accounts?.oauth2;
 }
 
-async function ensureGTokenClient(): Promise<GisTokenClient | null> {
+/* O GIS só chama `callback` quando o Google responde. Se o popup é bloqueado
+   (comum no app instalado e em qualquer chamada sem toque do usuário) ou é
+   fechado, quem é chamado é `error_callback` — sem ele, a promessa ficava
+   pendurada para sempre e todo "Fazer backup agora" seguinte reaproveitava essa
+   promessa morta: o botão não fazia nada e a data do último backup não mudava. */
+let gPending: { resolve: (t: string) => void; reject: (e: Error) => void } | null = null;
+let gPendingSilent = false;
+
+/** Falha de autorização — a conta precisa ser reconectada com um toque. */
+export class DriveAuthError extends Error {}
+
+/** Esperas máximas por uma resposta do Google antes de desistir. */
+const TOKEN_TIMEOUT_SILENT_MS = 20000;
+const TOKEN_TIMEOUT_INTERACTIVE_MS = 180000;
+
+function settlePending(err: Error | null, token?: string) {
+  const p = gPending;
+  gPending = null;
+  gTokenRequest = null;
+  if (!p) return;
+  if (err) p.reject(err);
+  else p.resolve(token!);
+}
+
+function createGTokenClient(): GisTokenClient | null {
   if (gTokenClient) return gTokenClient;
-  if (!(await waitForGoogleIdentity())) return null;
-  gTokenClient = window.google!.accounts!.oauth2!.initTokenClient({
+  const oauth2 = window.google?.accounts?.oauth2;
+  if (!oauth2) return null;
+  gTokenClient = oauth2.initTokenClient({
     client_id: GOOGLE_CLIENT_ID,
     scope: DRIVE_SCOPE,
-    callback: () => {}, // sobrescrito a cada chamada de requestDriveToken
+    callback: (resp) => {
+      if (!resp || resp.error || !resp.access_token) {
+        settlePending(new DriveAuthError(resp?.error || "sem token"));
+        return;
+      }
+      gAccessToken = resp.access_token;
+      gTokenExpiresAt = Date.now() + (Number(resp.expires_in) || 3500) * 1000;
+      settlePending(null, gAccessToken);
+    },
+    error_callback: (err) => settlePending(new DriveAuthError(err?.type || "popup_error")),
   });
   return gTokenClient;
 }
 
+async function ensureGTokenClient(): Promise<GisTokenClient | null> {
+  if (gTokenClient) return gTokenClient;
+  if (!(await waitForGoogleIdentity())) return null;
+  return createGTokenClient();
+}
+
+/** Prepara o cliente do Google ao abrir o app, para que o toque em "Fazer backup
+    agora" abra o popup na mesma hora (Safari bloqueia popups atrasados). */
+export function warmUpDrive(): void {
+  if (!isDriveConfigured() || !isDriveConnected()) return;
+  void ensureGTokenClient();
+}
+
 function requestDriveToken(silent: boolean): Promise<string> {
-  if (gTokenRequest) return gTokenRequest;
-  gTokenRequest = new Promise<string>((resolve, reject) => {
-    (async () => {
-      const client = await ensureGTokenClient();
+  // Um pedido interativo (com toque do usuário) nunca espera um silencioso que
+  // provavelmente vai falhar — cancela o antigo e abre o popup agora.
+  if (gTokenRequest && !(gPendingSilent && !silent)) return gTokenRequest;
+  if (gTokenRequest) settlePending(new DriveAuthError("substituído"));
+
+  gPendingSilent = silent;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const request = new Promise<string>((resolve, reject) => {
+    gPending = { resolve, reject };
+    timer = setTimeout(
+      () => settlePending(new DriveAuthError("tempo esgotado")),
+      silent ? TOKEN_TIMEOUT_SILENT_MS : TOKEN_TIMEOUT_INTERACTIVE_MS
+    );
+    const fire = (client: GisTokenClient | null) => {
       if (!client) {
-        reject(new Error("Google Identity Services ainda não carregou"));
+        settlePending(new Error("Google Identity Services ainda não carregou"));
         return;
       }
-      client.callback = (resp) => {
-        if (resp && resp.error) {
-          reject(new Error(resp.error));
-          return;
-        }
-        gAccessToken = resp.access_token;
-        gTokenExpiresAt = Date.now() + (Number(resp.expires_in) || 3500) * 1000;
-        resolve(gAccessToken);
-      };
       try {
         // "select_account" permite reconectar/trocar de conta sem pedir uma
         // autorização completa a cada vez. O token não é persistido pelo GIS.
         client.requestAccessToken({ prompt: silent ? "" : "select_account" });
       } catch (err) {
-        reject(err instanceof Error ? err : new Error(String(err)));
+        settlePending(err instanceof Error ? err : new Error(String(err)));
       }
-    })();
-  }).finally(() => {
-    gTokenRequest = null;
+    };
+    // Com o cliente pronto, chama de forma síncrona: ainda dentro do toque.
+    const ready = createGTokenClient();
+    if (ready) fire(ready);
+    else void ensureGTokenClient().then(fire);
   });
-  return gTokenRequest;
+  request.finally(() => clearTimeout(timer)).catch(() => {});
+  // gPending pode já ter sido resolvido de forma síncrona (ex.: erro imediato)
+  if (gPending) gTokenRequest = request;
+  return request;
 }
 
 async function getDriveToken(silent: boolean): Promise<string> {
@@ -170,6 +226,7 @@ async function driveApiFetch(
     res = await driveApiFetch(url, options, silent, true);
     return res;
   }
+  if (res.status === 401) throw new DriveAuthError("Drive API 401");
   if (!res.ok) {
     const text = await res.text().catch(() => "");
     throw new Error(`Drive API ${res.status}: ${text}`);
@@ -306,6 +363,43 @@ export async function driveUploadBackup(silent: boolean): Promise<void> {
       )
   );
   localStorage.setItem(DRIVE_LAST_BACKUP_KEY, new Date().toISOString());
+  localStorage.removeItem(DRIVE_NEEDS_AUTH_KEY);
+}
+
+/** Registra que o envio automático falhou por falta de autorização. */
+function noteAutoBackupFailure(err: unknown) {
+  if (err instanceof DriveAuthError) localStorage.setItem(DRIVE_NEEDS_AUTH_KEY, "1");
+}
+
+/** O backup automático precisa de um toque: a sessão do Google expirou. */
+export function driveNeedsReconnect(): boolean {
+  return isDriveConnected() && localStorage.getItem(DRIVE_NEEDS_AUTH_KEY) === "1";
+}
+
+/** Dias desde o último backup enviado (null se nunca houve). */
+export function driveDaysSinceBackup(): number | null {
+  const last = getDriveLastBackup();
+  if (!last) return null;
+  return Math.floor((Date.now() - new Date(last).getTime()) / 86400000);
+}
+
+/** Backup disparado por um toque do usuário — sempre dá um retorno na tela. */
+export async function driveBackupNow(): Promise<boolean> {
+  try {
+    await driveUploadBackup(false);
+    toast("Backup enviado ao Google Drive!");
+    return true;
+  } catch (err) {
+    if (err instanceof DriveAuthError) {
+      localStorage.setItem(DRIVE_NEEDS_AUTH_KEY, "1");
+      toast("O Google não autorizou. Toque de novo e confirme sua conta na janela do Google.");
+    } else if (err instanceof Error && err.message === "Proteção contra backup vazio") {
+      toast("Backup local está vazio; a cópia existente no Drive foi preservada");
+    } else {
+      toast("Sem conexão com o Google Drive agora. Tente de novo em instantes.");
+    }
+    return false;
+  }
 }
 
 async function driveDownloadBackup(silent: boolean): Promise<BackupData> {
@@ -350,6 +444,7 @@ export async function driveDisconnect(): Promise<void> {
   gAccessToken = null;
   gTokenExpiresAt = 0;
   localStorage.removeItem(DRIVE_CONNECTED_KEY);
+  localStorage.removeItem(DRIVE_NEEDS_AUTH_KEY);
   toast("Google Drive desconectado");
 }
 
@@ -392,8 +487,10 @@ export async function driveAutoBackupOnOpen(): Promise<void> {
   if (last && new Date(last).toDateString() === today) return;
   try {
     await driveUploadBackup(true);
-  } catch {
-    // Silencioso: se a sessão expirou ou não há rede, apenas não faz nada agora.
-    // O usuário pode tocar em "Fazer backup agora" nos Ajustes quando quiser.
+  } catch (err) {
+    // O token do Google vive só na memória (~1h) e, sem toque do usuário, o
+    // navegador bloqueia o popup que o renovaria. Em vez de falhar calado,
+    // marcamos o estado: o Início e os Ajustes passam a pedir um toque.
+    noteAutoBackupFailure(err);
   }
 }
